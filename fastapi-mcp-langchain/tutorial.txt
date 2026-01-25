@@ -1,0 +1,323 @@
+Introduction
+
+Over the past few days, I’ve been diving deeper into building MCP-driven products. I wanted to share a few things I’ve learned so far — especially now that I feel like I’m leveling up from my first encounter with MCPs to actually building smarter, more capable agents that are deployable.
+
+If you haven’t yet, I recommend starting with my earlier piece: My First Time Using MCPs. It gives you a sense of where I started and the mindset I had when I was just getting my hands dirty.
+Stepping Beyond the Basics
+
+In my first article, I mostly focused on setting up the environment, getting something minimal working, and wrapping my head around the core concepts. It was clunky, it was rough — but it was real progress. This time around, my focus has shifted from just using MCPs to building with MCPs — intentionally and with more structure.
+
+Thus, I decided to move to creating a repository that I will share here, so that more people can see what is the bases from where you can build powerful langchain mcps clients and servers capable of being deployed.
+Press enter or click to view image in full size
+What’s Inside the repo?
+
+The repo is broken into several folders, each highlighting a unique setup or pattern for you to play with.
+Simple LangChain Client-Server Example (Azure OpenAI)
+
+This is a minimal example showcasing how to use a client-server architecture with LangChain, where the client communicates with a server and utilizes an Azure OpenAI model.
+
+The client uses langraph on the background to initiate the what we call the create_react_agent which basically gives the agent the capability to connect to multiple tools.
+
+# client.py
+import asyncio
+
+from langchain_mcp_adapters.tools import load_mcp_tools
+from langgraph.prebuilt import create_react_agent
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from llm import initialize_azure_model # Function to return langchain llm object
+
+model = initialize_azure_model()
+
+
+server_params = StdioServerParameters(
+    command="python",
+    # Make sure to update to the full absolute path to your math_server.py file
+    args=["langchain-simple-example/servers/math_server.py"],
+)
+
+
+async def run_agent():
+    async with stdio_client(server_params) as (read, write):
+        async with ClientSession(read, write) as session:
+            # Initialize the connection
+            await session.initialize()
+
+            # Get tools
+            tools = await load_mcp_tools(session)
+
+            # Create and run the agent
+            agent = create_react_agent(model=model, tools=tools)
+            agent_response = await agent.ainvoke(
+                {
+                    "messages": "What is 3*10+5?"
+                }
+            )
+            return agent_response
+
+
+# Run the async function
+if __name__ == "__main__":
+    result = asyncio.run(run_agent())
+    print(result)
+
+On the other hand we will have the following math server example. Note, this will be used by all of the other examples I built.
+
+# server.py
+# math_server.py
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("Math")
+
+
+@mcp.tool()
+def add(a: int, b: int) -> int:
+    """Add two numbers"""
+    return a + b
+
+
+@mcp.tool()
+def multiply(a: int, b: int) -> int:
+    """Multiply two numbers"""
+    return a * b
+
+
+@mcp.tool()
+def magic_number() -> int:
+    """Return the magic number"""
+    return 5
+
+
+if __name__ == "__main__":
+    mcp.run(transport="stdio")
+
+To run this code you will have to use:
+
+python -m math_server
+
+python -m client
+
+LangChain Loop (No Memory)
+
+This example demonstrates a LangChain-based agent interacting with an MCP server using stdio transport. The agent operates in a loop, allowing you to make multiple requests through the terminal. As the name suggests, this implementation is stateless and does not use memory.
+
+# client.py
+import asyncio
+from langchain_mcp_adapters.tools import load_mcp_tools
+from langgraph.prebuilt import create_react_agent
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+import sys
+
+from llm import initialize_azure_model
+
+# Set up your model (Azure OpenAI or other)
+model = initialize_azure_model()
+
+# Define server parameters (update path as needed)
+server_params = StdioServerParameters(
+    command="python",
+    args=["anthropic-simple-example/servers/math_server.py"],  # Change this to your server script
+)
+
+async def run_agent_loop():
+    try:
+        async with stdio_client(server_params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                print("✅ MCP session initialized.")
+
+                # Load tools
+                tools = await load_mcp_tools(session)
+                print(f"🔧 Loaded tools: {[tool.name for tool in tools]}")
+
+                # Create LangChain agent
+                agent = create_react_agent(model=model, tools=tools)
+
+                # Run interactive chat loop
+                print("\n🧠 Agent ready! Type your query or 'quit' to exit.")
+                while True:
+                    query = input("\n> ").strip()
+                    if query.lower() == "quit":
+                        print("👋 Goodbye!")
+                        break
+
+                    try:
+                        result = await agent.ainvoke({"messages": query})
+                        output = result.get("output", result)
+                        print(f"\n🤖 {output}")
+                    except Exception as e:
+                        print(f"❌ Error while processing query: {e}")
+
+    except Exception as e:
+        print(f"🚨 Error initializing agent: {e}")
+
+if __name__ == "__main__":
+    asyncio.run(run_agent_loop())
+
+1. Start the Server: Run the MCP server using the following command:
+
+python -m math_server
+
+2. Start the Client: Run the client script to initialize the agent:
+
+python -m client
+
+Interact with the agent once the client is running, you can interact with the agent by typing your queries in the terminal. The agent will process each query and respond accordingly. To exit the loop, type: “quit”
+LangChain Multi-Server (No Memory)
+
+This example demonstrates a LangChain-based agent interacting with two MCP servers simultaneously using stdio transport. The implementation is stateless, with no memory retained between requests.
+
+# client.py
+import asyncio
+
+from langchain_mcp_adapters.client import MultiServerMCPClient
+from langgraph.prebuilt import create_react_agent
+
+from llm import initialize_azure_model
+
+async def main():
+    async with MultiServerMCPClient(
+        {
+            "math": {
+                "command": "python",
+                "args": ["langchain-multi-server/servers/math_server.py"],
+                "transport": "stdio",
+            },
+            "text": {
+                "command": "python",
+                "args": ["langchain-multi-server/servers/text_server.py"],
+                "transport": "stdio",
+            }
+        }
+    ) as client:
+        
+        agent = create_react_agent(model=model, tools=client.get_tools())
+
+        math_response = await agent.ainvoke({"messages": "what's (3 + 5) x 12?"})
+        text_response = await agent.ainvoke({"messages": "Remove the vowels from this sentence: 'Hello, my name is Andres'"})
+
+        print(math_response)
+        print(text_response)
+
+if __name__ == "__main__":
+    model = initialize_azure_model()
+    asyncio.run(main())
+
+In this case I created a second example for an mcp server.
+
+# text_server.py
+from mcp.server.fastmcp import FastMCP
+
+text_mcp = FastMCP("Text")
+
+
+@text_mcp.tool()
+def remove_vowels(text: str) -> str:
+    """Remove vowels from the given text"""
+    vowels = "aeiouAEIOU"
+    return ''.join(char for char in text if char not in vowels)
+
+
+if __name__ == "__main__":
+    text_mcp.run(transport="stdio")
+
+Simple LangChain Client-Server Example
+
+This is a minimal example showcasing how to use a client-server architecture with LangChain, where the client communicates with a server and utilizes an Azure OpenAI model.
+
+# client.py
+import asyncio
+
+from langchain_mcp_adapters.client import MultiServerMCPClient
+from langgraph.prebuilt import create_react_agent
+
+from llm import initialize_azure_model
+
+async def main():
+    async with MultiServerMCPClient(
+        {
+            "math": {
+                "url": "http://localhost:8000/sse",
+                "transport": "sse",
+            },
+        }
+    ) as client:
+        
+        agent = create_react_agent(model=model, tools=client.get_tools())
+
+        math_response = await agent.ainvoke({"messages": "what's the magic number?"})
+        print(math_response)
+
+
+if __name__ == "__main__":
+    model = initialize_azure_model()
+    asyncio.run(main())
+
+To expose the mcp as an http endpint I leverage FastAPI and mount it. I also tried using different paths, but apparently this are the only ones currently supported.
+
+⚠️ ASGI Apps (like sse.handle_post_message)
+
+    ASGI apps are low-level handlers that define their own request lifecycle.
+    They aren’t built using FastAPI routing — they are standalone applications.
+    FastAPI uses app.mount() or Mount(...) to add ASGI apps.
+
+from fastapi import FastAPI, Request
+from mcp.server.sse import SseServerTransport
+from starlette.routing import Mount
+from ..servers.math_server import mcp
+
+# Create FastAPI application with metadata
+app = FastAPI(
+    title="FastAPI MCP SSE",
+    description="A demonstration of Server-Sent Events with Model Context "
+    "Protocol integration",
+    version="0.1.0",
+)
+
+# Create SSE transport instance for handling server-sent events
+sse = SseServerTransport("/messages/")
+
+# Mount the /messages path to handle SSE message posting
+app.router.routes.append(Mount("/messages", app=sse.handle_post_message))
+
+
+# Add documentation for the /messages endpoint
+@app.get("/messages", tags=["MCP"], include_in_schema=True)
+def messages_docs():
+    """
+    Messages endpoint for SSE communication
+
+    This endpoint is used for posting messages to SSE clients.
+    Note: This route is for documentation purposes only.
+    The actual implementation is handled by the SSE transport.
+    """
+    pass  # This is just for documentation, the actual handler is mounted above
+
+
+@app.get("/sse", tags=["MCP"])
+async def handle_sse(request: Request):
+    """
+    SSE endpoint that connects to the MCP server
+
+    This endpoint establishes a Server-Sent Events connection with the client
+    and forwards communication to the Model Context Protocol server.
+    """
+    # Use sse.connect_sse to establish an SSE connection with the MCP server
+    async with sse.connect_sse(request.scope, request.receive, request._send) as (
+        read_stream,
+        write_stream,
+    ):
+        # Run the MCP server with the established streams
+        await mcp._mcp_server.run(
+            read_stream,
+            write_stream,
+            mcp._mcp_server.create_initialization_options(),
+        )
+
+Conclusion
+
+Hopefully, you’re able to clone the repo and get these examples running without much friction. Whether you’re exploring how LangChain agents interact with tools or experimenting with different transports like SSE, this repo offers a focused, hands-on way to level up your MCP skills.
+
+If something breaks or you’re curious about a specific piece of code, feel free to check out the full repo or drop a question. The learning happens in the debugging. 🚀

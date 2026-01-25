@@ -1,0 +1,519 @@
+Step 1: Creating an MCP Server
+
+The MCP server is the backbone of our system, exposing prompts, resources, and tools. Below is an example of a simple MCP server for a math assistant.
+
+Reference : https://github.com/modelcontextprotocol/python-sdk
+Server Code
+
+We use the FastMCP class from the MCP Python SDK to create a server named “Math”. We define prompts, resources, and tools.
+
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("Math")
+
+# Prompts
+@mcp.prompt()
+def example_prompt(question: str) -> str:
+    """Example prompt description"""
+    return f"""
+    You are a math assistant. Answer the question.
+    Question: {question}
+    """
+
+@mcp.prompt()
+def system_prompt() -> str:
+    """System prompt description"""
+    return """
+    You are an AI assistant use the tools if needed.
+    """
+
+# Resources
+@mcp.resource("greeting://{name}")
+def get_greeting(name: str) -> str:
+    """Get a personalized greeting"""
+    return f"Hello, {name}!"
+
+@mcp.resource("config://app")
+def get_config() -> str:
+    """Static configuration data"""
+    return "App configuration here"
+
+# Tools
+@mcp.tool()
+def add(a: int, b: int) -> int:
+    """Add two numbers"""
+    return a + b
+
+@mcp.tool()
+def multiply(a: int, b: int) -> int:
+    """Multiply two numbers"""
+    return a * b
+
+if __name__ == "__main__":
+    mcp.run()  # Run server via stdio
+
+This code:
+
+    Initializes an MCP server named “Math”.
+    Defines two prompts: example_prompt for math questions and system_prompt for general instructions.
+    Defines two resources: a dynamic resource greeting://{name} and a static resource config://app.
+    Defines two tools: add and multiply for basic math operations.
+    Runs the server using stdio
+
+For Streamable HTTP :
+
+    use mcp.run(transport="streamable-http")
+
+...
+
+if __name__ == "__main__":
+    mcp.run(transport="streamable-http")  # Run server via streamable-http
+
+    will be available at http://localhost:8000/mcp
+
+Save this asmath_mcp_server.py
+Step 2: Creating an MCP Client
+
+To interact with the server, we use the MCP client. The client communicates with the server via stdio, allowing us to list prompts, resources, and tools, and invoke them.
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+import asyncio
+
+# Math Server Parameters
+server_params = StdioServerParameters(
+    command="python",
+    args=["math_mcp_server.py"],
+    env=None,
+)
+
+async def main():
+    async with stdio_client(server_params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+
+            # List available prompts
+            response = await session.list_prompts()
+            print("\n/////////////////prompts//////////////////")
+            for prompt in response.prompts:
+                print(prompt)
+
+            # List available resources
+            response = await session.list_resources()
+            print("\n/////////////////resources//////////////////")
+            for resource in response.resources:
+                print(resource)
+
+            # List available resource templates
+            response = await session.list_resource_templates()
+            print("\n/////////////////resource_templates//////////////////")
+            for resource_template in response.resourceTemplates:
+                print(resource_template)
+
+            # List available tools
+            response = await session.list_tools()
+            print("\n/////////////////tools//////////////////")
+            for tool in response.tools:
+                print(tool)
+
+            # Get a prompt
+            prompt = await session.get_prompt("example_prompt", arguments={"question": "what is 2+2"})
+            print("\n/////////////////prompt//////////////////")
+            print(prompt.messages[0].content.text)
+
+            # Read a resource
+            content, mime_type = await session.read_resource("greeting://Alice")
+            print("\n/////////////////content//////////////////")
+            print(mime_type[1][0].text)
+
+            # Call a tool
+            result = await session.call_tool("add", arguments={"a": 2, "b": 2})
+            print("\n/////////////////result//////////////////")
+            print(result.content[0].text)
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+Output
+
+Running the client code produces the following output
+
+Processing request of type ListPromptsRequest
+
+/////////////////prompts//////////////////
+name='example_prompt' description='Example prompt description' arguments=[PromptArgument(name='question', description=None, required=True)]
+name='system_prompt' description='System prompt description' arguments=[]
+
+Processing request of type ListResourcesRequest
+
+/////////////////resources//////////////////
+uri=AnyUrl('config://app') name='get_config' description='Static configuration data' mimeType='text/plain' size=None annotations=None
+
+Processing request of type ListResourceTemplatesRequest
+
+/////////////////resource_templates//////////////////
+uriTemplate='greeting://{name}' name='get_greeting' description='Get a personalized greeting' mimeType=None annotations=None
+
+Processing request of type ListToolsRequest
+
+/////////////////tools//////////////////
+name='add' description='Add two numbers' inputSchema={'properties': {'a': {'title': 'A', 'type': 'integer'}, 'b': {'title': 'B', 'type': 'integer'}}, 'required': ['a', 'b'], 'title': 'addArguments', 'type': 'object'} annotations=None
+name='multiply' description='Multiply two numbers' inputSchema={'properties': {'a': {'title': 'A', 'type': 'integer'}, 'b': {'title': 'B', 'type': 'integer'}}, 'required': ['a', 'b'], 'title': 'multiplyArguments', 'type': 'object'} annotations=None
+
+Processing request of type GetPromptRequest
+
+/////////////////prompt//////////////////
+    You are a math assistant. Answer the question.
+    Question: what is 2+2
+    
+Processing request of type ReadResourceRequest
+
+/////////////////content//////////////////
+Hello, Alice!
+
+Processing request of type CallToolRequest
+
+/////////////////result//////////////////
+4
+
+This output shows:
+
+    Available prompts (example_prompt and system_prompt).
+    Available resources (config://app) and resource templates (greeting://{name}).
+    Available tools (add and multiply) with their input schemas.
+    The result of invoking example_prompt with “what is 2+2”.
+    The result of reading the greeting://Alice resource.
+    The result of calling the add tool with inputs a=2 and b=2.
+
+For Streamable HTTP
+
+    use streamablehttp_client instead of stdio_client
+
+from mcp.client.streamable_http import streamablehttp_client
+
+# Math server
+math_server_url = "http://localhost:8000/mcp"
+
+async def main():
+    async with streamablehttp_client(math_server_url) as (read, write, _):
+        async with ClientSession(read, write) as session:
+            ...
+
+Refer FastMCP V2 for more advanced features:
+Introducing FastMCP v2: The Pythonic Way to Build Secure MCP Servers and Clients for AI
+In the rapidly evolving world of AI, large language models (LLMs) need seamless access to external data and…
+
+medium.com
+Step 3: Integrating MCP with LangGraph
+
+LangGraph allows us to build stateful workflows using a graph-based approach. We can integrate the MCP client with LangGraph to create an AI agent that uses the server’s tools and prompts.
+
+from typing import List
+from typing_extensions import TypedDict
+from typing import Annotated
+
+from langchain.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.prebuilt import tools_condition, ToolNode
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import AnyMessage, add_messages
+from langgraph.checkpoint.memory import MemorySaver
+
+from langchain_mcp_adapters.tools import load_mcp_tools
+from langchain_mcp_adapters.resources import load_mcp_resources
+from langchain_mcp_adapters.prompts import load_mcp_prompt
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+import asyncio
+
+# Math Server Parameters
+server_params = StdioServerParameters(
+    command="python",
+    args=["math_mcp_server.py"],
+    env=None,
+)
+
+async def create_graph(session):
+    llm = ChatGoogleGenerativeAI(model="gemini-2.0-flash", temperature=0, api_key="your_google_api_key")
+    
+    tools = await load_mcp_tools(session)
+    llm_with_tool = llm.bind_tools(tools)
+
+    system_prompt = await load_mcp_prompt(session, "system_prompt")
+    prompt_template = ChatPromptTemplate.from_messages([
+        ("system", system_prompt[0].content),
+        MessagesPlaceholder("messages")
+    ])
+    chat_llm = prompt_template | llm_with_tool
+
+    # State Management
+    class State(TypedDict):
+        messages: Annotated[List[AnyMessage], add_messages]
+
+    # Nodes
+    def chat_node(state: State) -> State:
+        state["messages"] = chat_llm.invoke({"messages": state["messages"]})
+        return state
+
+    # Building the graph
+    graph_builder = StateGraph(State)
+    graph_builder.add_node("chat_node", chat_node)
+    graph_builder.add_node("tool_node", ToolNode(tools=tools))
+    graph_builder.add_edge(START, "chat_node")
+    graph_builder.add_conditional_edges("chat_node", tools_condition, {"tools": "tool_node", "__end__": END})
+    graph_builder.add_edge("tool_node", "chat_node")
+    graph = graph_builder.compile(checkpointer=MemorySaver())
+    return graph
+
+async def main():
+    config = {"configurable": {"thread_id": 1234}}
+    async with stdio_client(server_params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+
+            # Check available tools
+            tools = await load_mcp_tools(session)
+            print("Available tools:", [tool.name for tool in tools])
+
+            # Check available prompts
+            prompts = await load_mcp_prompt(session, "example_prompt", arguments={"question": "what is 2+2"})
+            print("Available prompts:", [prompt.content for prompt in prompts])
+            prompts = await load_mcp_prompt(session, "system_prompt")
+            print("Available prompts:", [prompt.content for prompt in prompts])
+
+            # Check available resources
+            resources = await load_mcp_resources(session, uris=["greeting://Alice", "config://app"])
+            print("Available resources:", [resource.data for resource in resources])
+
+            # Use the MCP Server in the graph
+            agent = await create_graph(session)
+            while True:
+                message = input("User: ")
+                response = await agent.ainvoke({"messages": message}, config=config)
+                print("AI: "+response["messages"][-1].content)
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+Output
+
+Processing request of type ListToolsRequest
+Available tools: ['add', 'multiply']
+
+Processing request of type GetPromptRequest
+Available prompts: ['\n    You are a math assistant. Answer the question.\n    Question: what is 2+2\n    ']
+
+Processing request of type GetPromptRequest
+Available prompts: ['\n    You are an AI assistant use the tools if needed.\n    ']
+
+Processing request of type ReadResourceRequest
+Processing request of type ReadResourceRequest
+Available resources: ['Hello, Alice!', 'App configuration here']
+
+Processing request of type ListToolsRequest
+Processing request of type GetPromptRequest
+
+User: Hi
+AI: Hi there! How can I help you today?
+User: what is 2 + 4
+Processing request of type CallToolRequest
+AI: 2 + 4 = 6
+
+This output shows:
+
+    The agent listing available tools (add, multiply) and prompts.
+    The agent accessing resources (greeting://Alice, config://app).
+    The agent responding to user inputs, including invoking the add tool to compute 2 + 4 = 6.
+
+Step 4: Integrating Multiple MCP Servers with LangGraph
+
+We can use the MultiServerMCPClient to connect to multiple servers.
+Create another MCP Server
+
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("BMI")
+
+# Tools
+@mcp.tool()
+def calculate_bmi(weight: int, height: int) -> str:
+    """Calculate BMI"""
+    return "BMI: "+str(weight/(height*height))
+
+if __name__ == "__main__":
+    mcp.run(transport="streamable-http")
+
+Save this as bmi_mcp_server.py. This server:
+
+    Initializes an MCP server named “BMI”.
+    Defines a calculate_bmi tool that computes BMI using weight (in kg) and height (in meters).
+    Runs the server over HTTP at http://localhost:8000/mcp .
+
+Multi-MCPServer LangGraph code (Session Closed)
+
+In the following code as we are using client.get_tools() and client.get_prompt(), where a new MCP ClientSession for each tool invocation
+
+from typing import List
+from typing_extensions import TypedDict
+from typing import Annotated
+from langchain.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.prebuilt import tools_condition, ToolNode
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import AnyMessage, add_messages
+from langgraph.checkpoint.memory import MemorySaver
+from langchain_mcp_adapters.client import MultiServerMCPClient
+import asyncio
+
+client = MultiServerMCPClient(
+    {
+        "math": {
+            "command": "python",
+            "args": ["math_mcp_server.py"],
+            "transport": "stdio",
+        },
+        "bmi": {
+            "url": "http://localhost:8000/mcp",
+            "transport": "streamable_http",
+        }
+    }
+)
+
+async def create_graph():
+    llm = ChatGoogleGenerativeAI(model="gemini-2.0-flash", temperature=0, api_key="your_google_api_key")
+    tools = await client.get_tools()
+    llm_with_tool = llm.bind_tools(tools)
+    system_prompt = await client.get_prompt(server_name="math", prompt_name="system_prompt")
+    prompt_template = ChatPromptTemplate.from_messages([
+        ("system", system_prompt[0].content),
+        MessagesPlaceholder("messages")
+    ])
+    chat_llm = prompt_template | llm_with_tool
+
+    # State Management
+    class State(TypedDict):
+        messages: Annotated[List[AnyMessage], add_messages]
+
+    # Nodes
+    def chat_node(state: State) -> State:
+        state["messages"] = chat_llm.invoke({"messages": state["messages"]})
+        return state
+
+    # Building the graph
+    graph_builder = StateGraph(State)
+    graph_builder.add_node("chat_node", chat_node)
+    graph_builder.add_node("tool_node", ToolNode(tools=tools))
+    graph_builder.add_edge(START, "chat_node")
+    graph_builder.add_conditional_edges("chat_node", tools_condition, {"tools": "tool_node", "__end__": END})
+    graph_builder.add_edge("tool_node", "chat_node")
+    graph = graph_builder.compile(checkpointer=MemorySaver())
+    return graph
+
+async def main():
+    config = {"configurable": {"thread_id": 1234}}
+    agent = await create_graph()
+    while True:
+        message = input("User: ")
+        response = await agent.ainvoke({"messages": message}, config=config)
+        print("AI: "+response["messages"][-1].content)
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+Multi-MCPServer LangGraph code (Persistent Session)
+
+we can keep the sessions open for both servers using client.session.
+
+from typing import List
+from typing_extensions import TypedDict
+from typing import Annotated
+from langchain.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.prebuilt import tools_condition, ToolNode
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import AnyMessage, add_messages
+from langgraph.checkpoint.memory import MemorySaver
+from langchain_mcp_adapters.client import MultiServerMCPClient
+from langchain_mcp_adapters.tools import load_mcp_tools
+from langchain_mcp_adapters.prompts import load_mcp_prompt
+import asyncio
+
+client = MultiServerMCPClient(
+    {
+        "math": {
+            "command": "python",
+            "args": ["math_mcp_server.py"],
+            "transport": "stdio",
+        },
+        "bmi": {
+            "url": "http://localhost:8000/mcp",
+            "transport": "streamable_http",
+        }
+    }
+)
+
+async def create_graph(math_session, bmi_session):
+    llm = ChatGoogleGenerativeAI(model="gemini-2.0-flash", temperature=0, api_key="your_google_api_key")
+    
+    math_tools = await load_mcp_tools(math_session)
+    bmi_tools = await load_mcp_tools(bmi_session)
+    tools = math_tools + bmi_tools
+    llm_with_tool = llm.bind_tools(tools)
+    
+    system_prompt = await load_mcp_prompt(math_session, "system_prompt")
+    prompt_template = ChatPromptTemplate.from_messages([
+        ("system", system_prompt[0].content),
+        MessagesPlaceholder("messages")
+    ])
+    chat_llm = prompt_template | llm_with_tool
+
+    # State Management
+    class State(TypedDict):
+        messages: Annotated[List[AnyMessage], add_messages]
+
+    # Nodes
+    def chat_node(state: State) -> State:
+        state["messages"] = chat_llm.invoke({"messages": state["messages"]})
+        return state
+
+    # Building the graph
+    graph_builder = StateGraph(State)
+    graph_builder.add_node("chat_node", chat_node)
+    graph_builder.add_node("tool_node", ToolNode(tools=tools))
+    graph_builder.add_edge(START, "chat_node")
+    graph_builder.add_conditional_edges("chat_node", tools_condition, {"tools": "tool_node", "__end__": END})
+    graph_builder.add_edge("tool_node", "chat_node")
+    graph = graph_builder.compile(checkpointer=MemorySaver())
+    return graph
+
+async def main():
+    config = {"configurable": {"thread_id": 1234}}
+    async with client.session("math") as math_session, client.session("bmi") as bmi_session:
+        agent = await create_graph(math_session, bmi_session)
+        while True:
+            message = input("User: ")
+            response = await agent.ainvoke({"messages": message}, config=config)
+            print("AI: "+response["messages"][-1].content)
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+Output
+
+User: Hi
+AI: Hi there! How can I help you today?
+User: how many tools do you have
+AI: I have 3 tools available: `add`, `multiply`, and `calculate_bmi`.
+User: find 5 * 4
+Processing request of type CallToolRequest
+AI: The answer is 20.
+
+This output shows:
+
+    The agent recognizing three tools from both servers.
+    Invoking the multiply tool for 5 * 4.
+
+Conclusion
+
+By combining MCP with LangGraph, you can build flexible, modular AI systems that leverage structured prompts and tools within a stateful workflow. The MCP server provides a clean interface for defining AI capabilities, while LangGraph orchestrates the flow of information.
