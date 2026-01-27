@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent))
@@ -20,7 +20,7 @@ class ToolResponse(BaseModel):
     """Response from tool execution."""
     success: bool
     result: Any
-    error: str = None
+    error: Optional[str] = None
 
 class ToolInfo(BaseModel):
     """Information about a tool."""

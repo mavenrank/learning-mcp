@@ -76,7 +76,7 @@ async def test_stdio():
 async def test_sse():
     """Test SSE transport."""
     print("\n" + "="*60)
-    print("🌐 Testing SSE transport")
+    print(" 🌐 Testing SSE transport")
     print("="*60)
     print("⚠️  SSE server must be running: python servers/sse_app.py")
     
